@@ -9,6 +9,7 @@ import (
 	"github.com/containerd/containerd"
 	"github.com/containerd/containerd/mount"
 	"github.com/containerd/containerd/namespaces"
+	"github.com/containerd/containerd/reference"
 	"github.com/containerd/containerd/snapshots"
 	"github.com/containerd/errdefs"
 	"github.com/opencontainers/image-spec/identity"
@@ -145,12 +146,42 @@ func (im *imageService) pullImage(ctx context.Context, imageName string, owner s
 		return nil, fmt.Errorf("getting lease for owner: %w", err)
 	}
 
+	if im.isPrecachedImageRef(imageName) {
+		image, err := im.client.GetImage(leaseCtx, imageName)
+		if err != nil {
+			if errdefs.IsNotFound(err) {
+				return nil, fmt.Errorf(
+					"image %q uses the precached image domain but was not found in the local containerd image store: %w",
+					imageName, err)
+			}
+
+			return nil, fmt.Errorf("getting precached image %q from containerd: %w", imageName, err)
+		}
+
+		return image, nil
+	}
+
 	image, err := im.client.Pull(leaseCtx, imageName)
 	if err != nil {
 		return nil, fmt.Errorf("pulling image using containerd: %w", err)
 	}
 
 	return image, nil
+}
+
+// isPrecachedImageRef returns true if imageName uses the configured PrecachedImageDomain,
+// indicating it must be resolved from the local containerd image store only and never pulled.
+func (im *imageService) isPrecachedImageRef(imageName string) bool {
+	if im.config.PrecachedImageDomain == "" {
+		return false
+	}
+
+	spec, err := reference.Parse(imageName)
+	if err != nil {
+		return false
+	}
+
+	return spec.Hostname() == im.config.PrecachedImageDomain
 }
 
 func (im *imageService) snapshotAndMount(ctx context.Context,

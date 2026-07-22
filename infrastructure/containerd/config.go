@@ -14,4 +14,7 @@ type Config struct {
 	SocketPath string
 	// Namespace is the default containerd namespace to use
 	Namespace string
+	// PrecachedImageDomain is a reserved registry domain for images that should only be loaded from
+	// the local containerd cache (never pulled). An empty string means all images should be pulled.
+	PrecachedImageDomain string
 }

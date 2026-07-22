@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/containerd/errdefs"
 	"github.com/golang/mock/gomock"
 	"github.com/liquidmetal-dev/flintlock/core/models"
 	"github.com/liquidmetal-dev/flintlock/core/ports"
@@ -593,6 +594,91 @@ func TestImageService_IsMounted_failedSnapshotCheck(t *testing.T) {
 		OwnerUsageID: testOwnerID,
 	})
 	g.Expect(err).To(g.HaveOccurred())
+}
+
+// TestImageService_Pull_precached tests Pull's handling of the
+// PrecachedImageDomain: matching images are looked up in the local image
+// store instead of pulled, and the domain must be configured to take effect.
+func TestImageService_Pull_precached(t *testing.T) {
+	g.RegisterTestingT(t)
+
+	tests := []struct {
+		name            string
+		precachedDomain string
+		imageName       string
+		getImageErr     error
+		expectPull      bool
+		expectErr       bool
+	}{
+		{
+			name:            "precached image found",
+			precachedDomain: "local.local",
+			imageName:       "local.local/testimage:latest",
+		},
+		{
+			name:            "precached image not found",
+			precachedDomain: "local.local",
+			imageName:       "local.local/testimage:latest",
+			getImageErr:     errdefs.ErrNotFound,
+			expectErr:       true,
+		},
+		{
+			name:       "domain unset falls back to pulling",
+			imageName:  "local.local/testimage:latest",
+			expectPull: true,
+		},
+		{
+			name:            "image domain does not match precached domain",
+			precachedDomain: "local.local",
+			imageName:       "other.example.com/testimage:latest",
+			expectPull:      true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mockCtrl := gomock.NewController(t)
+			containerdClient := mock.NewMockClient(mockCtrl)
+			leasesManager := mock.NewMockManager(mockCtrl)
+			svcConfig := containerd.Config{
+				SnapshotterKernel:    "native",
+				SnapshotterVolume:    "devmapper",
+				SocketPath:           "/something",
+				Namespace:            "unit_test_ns",
+				PrecachedImageDomain: tc.precachedDomain,
+			}
+			ctx := context.Background()
+			client := containerd.NewImageServiceWithClient(&svcConfig, containerdClient)
+
+			leasesManager.EXPECT().
+				List(gomock.Any(), fmt.Sprintf("id==flintlock/%s", testOwner))
+			leasesManager.EXPECT().
+				Create(gomock.Any(), gomock.Any())
+			containerdClient.EXPECT().
+				LeasesService().
+				Return(leasesManager)
+
+			switch {
+			case tc.expectPull:
+				containerdClient.EXPECT().Pull(gomock.Any(), tc.imageName)
+			case tc.getImageErr != nil:
+				containerdClient.EXPECT().GetImage(gomock.Any(), tc.imageName).Return(nil, tc.getImageErr)
+			default:
+				containerdClient.EXPECT().GetImage(gomock.Any(), tc.imageName).Return(mock.NewMockImage(mockCtrl), nil)
+			}
+
+			err := client.Pull(ctx, &ports.ImageSpec{
+				ImageName: tc.imageName,
+				Owner:     testOwner,
+			})
+
+			if tc.expectErr {
+				g.Expect(err).To(g.HaveOccurred())
+			} else {
+				g.Expect(err).NotTo(g.HaveOccurred())
+			}
+		})
+	}
 }
 
 func TestImageService_Exists_failedCheck(t *testing.T) {

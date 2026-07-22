@@ -40,6 +40,9 @@ type Config struct {
 	CtrSocketPath string
 	// CtrNamespace is the default containerd namespace to use
 	CtrNamespace string
+	// CtrPrecachedImageDomain is a reserved registry domain for images that should only be loaded from
+	// the local containerd cache (never pulled). An empty string means all images should be pulled.
+	CtrPrecachedImageDomain string
 	// DisableReconcile is used to stop the reconcile part from running.
 	DisableReconcile bool
 	// DisableAPI is used to disable the api server.

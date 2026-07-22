@@ -22,6 +22,7 @@ const (
 	containerdSocketFlag      = "containerd-socket"
 	kernelSnapshotterFlag     = "containerd-kernel-ss"
 	containerdNamespace       = "containerd-ns"
+	precachedImageDomainFlag  = "precached-image-domain"
 	maximumRetryFlag          = "maximum-retry"
 	basicAuthTokenFlag        = "basic-auth-token" //nolint: gosec // This is a flag name
 	insecureFlag              = "insecure"
@@ -179,6 +180,11 @@ func AddContainerDFlagsToCommand(cmd *cobra.Command, cfg *config.Config) {
 		containerdNamespace,
 		defaults.ContainerdNamespace,
 		"The name of the containerd namespace to use.")
+
+	cmd.Flags().StringVar(&cfg.CtrPrecachedImageDomain,
+		precachedImageDomainFlag,
+		"",
+		"A reserved registry domain for images that should only be loaded from the local containerd cache (never pulled). An empty string means all images should be pulled.")
 }
 
 func AddDebugFlagsToCommand(cmd *cobra.Command, cfg *config.Config) {
